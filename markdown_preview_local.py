@@ -31,7 +31,6 @@ BOLD = ("‹", "›")      # ‹ ›
 ITALIC = ("¦", "¦")    # ¦ ¦
 STRIKE = ("¬", "¬")    # ¬ ¬
 LINK = ("«", "»")      # « »
-URL = ("¨", "¨")       # ¨ ¨
 CODE = ("`", "`")
 
 # Prefixos de linha que a sintaxe reconhece
@@ -94,13 +93,9 @@ def _inline(text):
             label = "[imagem: %s]" % (match.group(1) or match.group(2))
             out.append(_wrap(LINK, label))
         elif kind in ("link", "autolink"):
-            if kind == "autolink":
-                label = url = match.group(1)
-            else:
-                label, url = match.group(1), match.group(2).strip()
+            # So o texto do link: o endereco nao aparece na previa
+            label = match.group(1)
             out.append(_wrap(LINK, _inline(label)))
-            if url and url != label and not url.startswith("#"):
-                out.append(_wrap(URL, "(%s)" % url))
         else:
             marks = {"bold": BOLD, "italic": ITALIC, "strike": STRIKE}[kind]
             out.append(_wrap(marks, _inline(match.group(1))))
@@ -512,38 +507,94 @@ def find_view(window, view_id):
     return None
 
 
-def preview_width(view):
-    """Colunas disponiveis na vista; DEFAULT_WIDTH se ainda nao mediu."""
+RULE_CHARS = "\u2500\u2550"     # ─ ═  (reguas de titulo e linha horizontal)
+MAX_TRIES = 6
+
+
+def measure_columns(view):
+    """Colunas que cabem na vista, sem limites; DEFAULT_WIDTH se ainda nao
+    deu para medir (layout nao assentou)."""
     try:
         extent = view.viewport_extent()[0]
         em = view.em_width()
         margin = view.settings().get("margin", 0) or 0
-        cols = int((extent - 2 * margin) / em) - 3
+        cols = int((extent - 2 * margin) / em) - 4
     except Exception:
         return DEFAULT_WIDTH
-    if cols < MIN_WIDTH // 2:
-        return DEFAULT_WIDTH
+    return DEFAULT_WIDTH if cols < MIN_WIDTH // 2 else cols
+
+
+def clamp_width(cols):
     return max(MIN_WIDTH, min(cols, MAX_WIDTH))
 
 
-def refresh_preview(source, preview, force=False):
-    width = preview_width(preview)
-    text, line_map = render_markdown(
-        source.substr(sublime.Region(0, source.size())), width
-    )
-    previous = PREVIEWS.get(preview.id())
-    PREVIEWS[preview.id()] = {
-        "source_id": source.id(), "line_map": line_map,
-        "text": text, "width": width,
-    }
-    if previous and not force and previous["text"] == text:
-        return
+def preview_width(view):
+    return clamp_width(measure_columns(view))
+
+
+def rule_rows(text, limit=8):
+    """Linhas feitas so de reguas: nao tem espaco onde quebrar, entao se
+    passarem da coluna o Sublime as parte e sobra um pedaco na linha de baixo."""
+    rows = []
+    for row, line in enumerate(text.split("\n")):
+        if len(line) >= MIN_WIDTH and not line.strip(RULE_CHARS):
+            rows.append(row)
+            if len(rows) >= limit:
+                break
+    return rows
+
+
+def wrap_overflow(view, rows):
+    """Quantas colunas passaram da borda na pior linha (0 = nenhuma quebrou).
+
+    Numa linha quebrada, o fim dela fica na linha visual de baixo e o x do
+    fim e justamente o que sobrou."""
+    worst = 0
+    em = view.em_width() or 1
+    for row in rows:
+        line = view.line(view.text_point(row, 0))
+        start = view.text_to_layout(line.a)
+        end = view.text_to_layout(line.b)
+        if end[1] > start[1]:
+            worst = max(worst, int(round((end[0] - start[0]) / em)), 1)
+    return worst
+
+
+def show_text(preview, text):
     viewport = preview.viewport_position()
     preview.set_read_only(False)
     preview.run_command("select_all")
     preview.run_command("insert", {"characters": text})
     preview.set_read_only(True)
     preview.set_viewport_position(viewport, False)
+
+
+def refresh_preview(source, preview, force=False, remeasure=False):
+    """Renderiza a fonte na previa. A largura vem da medida da vista; se
+    mesmo assim uma regua quebrar (a medida e uma estimativa, depende da
+    fonte e da barra de rolagem), estreita pelo tanto que sobrou ate caber e
+    lembra o ajuste para as proximas atualizacoes."""
+    raw = measure_columns(preview)
+    previous = PREVIEWS.get(preview.id())
+    trim = 0
+    if previous and not remeasure and abs(previous["raw"] - raw) < 2:
+        trim = previous["trim"]
+    shown = previous["text"] if previous and not force else None
+    markdown = source.substr(sublime.Region(0, source.size()))
+    for _ in range(MAX_TRIES):
+        width = clamp_width(raw - trim)
+        text, line_map = render_markdown(markdown, width)
+        PREVIEWS[preview.id()] = {
+            "source_id": source.id(), "line_map": line_map, "text": text,
+            "width": width, "raw": raw, "trim": trim,
+        }
+        if text != shown:
+            show_text(preview, text)
+            shown = text
+        overflow = wrap_overflow(preview, rule_rows(text))
+        if width <= MIN_WIDTH or not overflow:
+            break
+        trim = raw - width + overflow + 1
 
 
 def single_column_if_empty(window):
@@ -604,8 +655,8 @@ def fit_width(window, preview_id):
     if not info or preview is None:
         return
     source = find_view(window, info["source_id"])
-    if source is not None and abs(preview_width(preview) - info["width"]) >= 2:
-        refresh_preview(source, preview, force=True)
+    if source is not None and abs(measure_columns(preview) - info["raw"]) >= 2:
+        refresh_preview(source, preview, force=True, remeasure=True)
 
 
 PREVIEW_SETTINGS = {

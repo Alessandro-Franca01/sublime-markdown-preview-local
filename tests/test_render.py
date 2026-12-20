@@ -37,7 +37,7 @@ sys.path.insert(0, ROOT)
 import markdown_preview_local as mpl  # noqa: E402
 
 ALL_MARKS = "".join(m[0] + m[1] for m in
-                    (mpl.BOLD, mpl.ITALIC, mpl.STRIKE, mpl.LINK, mpl.URL))
+                    (mpl.BOLD, mpl.ITALIC, mpl.STRIKE, mpl.LINK))
 
 
 def render(text, width=60):
@@ -79,21 +79,20 @@ class Inline(unittest.TestCase):
     def test_escapes(self):
         self.assertEqual(mpl.render_inline(r"\*nao\*"), "*nao*")
 
-    def test_link(self):
-        self.assertEqual(mpl.render_inline("[a](http://x.y)"),
-                         "\u00aba\u00bb\u00a8(http://x.y)\u00a8")
-        # endereco igual ao texto ou ancora interna: nao repete
-        self.assertEqual(mpl.render_inline("[http://x.y](http://x.y)"),
-                         "\u00abhttp://x.y\u00bb")
+    def test_link_shows_only_the_text(self):
+        wrapped = "\u00aba\u00bb"
+        self.assertEqual(mpl.render_inline("[a](http://x.y)"), wrapped)
+        self.assertEqual(mpl.render_inline('[a](http://x "titulo")'), wrapped)
         self.assertEqual(mpl.render_inline("[ver](#secao)"),
                          "\u00abver\u00bb")
-        self.assertEqual(mpl.render_inline('[a](http://x "titulo")'),
-                         "\u00aba\u00bb\u00a8(http://x)\u00a8")
+        self.assertEqual(mpl.render_inline("[**b** e `c`](u)"),
+                         "\u00ab\u2039b\u203a e `c`\u00bb")
+        self.assertNotIn("http", mpl.render_inline("[a](http://x.y/longo)"))
 
     def test_image_and_autolink(self):
         self.assertIn("[imagem: foto]", mpl.render_inline("![foto](a.png)"))
         self.assertEqual(mpl.render_inline("<https://x.y>"),
-                         "\u00abhttps://x.y\u00bb")
+                         "\u00abhttps://x.y\u00bb")   # a propria URL e o texto
 
     def test_every_open_marker_is_closed(self):
         for sample in ["**a** e *b* e ~~c~~ e `d` e [e](f)",
@@ -103,7 +102,6 @@ class Inline(unittest.TestCase):
                 self.assertEqual(out.count(opening), out.count(closing))
             self.assertEqual(out.count(mpl.ITALIC[0]) % 2, 0)
             self.assertEqual(out.count(mpl.STRIKE[0]) % 2, 0)
-            self.assertEqual(out.count(mpl.URL[0]) % 2, 0)
 
 
 class Blocks(unittest.TestCase):
@@ -301,8 +299,46 @@ class FakeView(object):
     def em_width(self): return 8.0
     def viewport_position(self): return self.viewport
     def set_viewport_position(self, pos, animate=True): self.viewport = pos
-    def text_point(self, row, col): return row
-    def text_to_layout(self, point): return (0, point * 20)
+    # Quebra de linha: wrap_cols colunas por linha visual; espacos no fim da
+    # linha podem passar da borda, texto sem espaco nao (como no Sublime).
+    wrap_cols = None
+
+    def _starts(self):
+        pos, out = 0, []
+        for line in self.text.split("\n"):
+            out.append(pos)
+            pos += len(line) + 1
+        return out
+
+    def text_point(self, row, col): return self._starts()[row] + col
+
+    def line(self, point):
+        starts = self._starts()
+        row = max(r for r, st in enumerate(starts) if st <= point)
+        end = starts[row] + len(self.text.split("\n")[row])
+        return _Region(starts[row], end)
+
+    def text_to_layout(self, point):
+        starts = self._starts()
+        lines = self.text.split("\n")
+        visual = 0
+        for row, line in enumerate(lines):
+            if starts[row] <= point <= starts[row] + len(line):
+                col = point - starts[row]
+                if self.wrap_cols and len(line.rstrip(" ")) > self.wrap_cols \
+                        and col > self.wrap_cols:
+                    visual += 1
+                x = 0
+                if self.wrap_cols and len(line.rstrip(" ")) > self.wrap_cols \
+                        and col > self.wrap_cols:
+                    x = (col - self.wrap_cols) * self.em_width()
+                return (x, visual * 20)
+            visual += 1
+            if self.wrap_cols:
+                visual += max(0, (len(line.rstrip(" ")) - 1)
+                              // self.wrap_cols)
+        return (0, visual * 20)
+
     def rowcol(self, point): return (point, 0)
     def sel(self): return [_Region(0, 0)]
 
@@ -383,6 +419,46 @@ class PluginSide(unittest.TestCase):
         mpl.refresh_preview(self.source, preview)
         self.assertIn("Novo", preview.text)
         self.assertIn("\u2022 item", preview.text)
+
+    def test_rule_that_would_wrap_is_trimmed_to_fit(self):
+        # coluna real mais estreita que a medida: a regua quebraria
+        self.source.text = "# Titulo\n\n---\n\n```\ncodigo\n```\n"
+        self.window._views.remove(self.source)
+        self.source = FakeView(self.window, self.source.text, "a.md",
+                               width_px=800)
+        self.window._views.append(self.source)
+        measured = None
+
+        def toggle_with_cols(cols):
+            cmd = mpl.MarkdownPreviewLocalToggleCommand()
+            cmd.view = self.source
+            FakeView.wrap_cols = cols
+            cmd.run(None)
+            return self.window.views()[-1]
+
+        try:
+            preview = toggle_with_cols(70)
+        finally:
+            FakeView.wrap_cols = None
+        info = mpl.PREVIEWS[preview.id()]
+        self.assertLessEqual(info["width"], 70)
+        self.assertGreater(info["trim"], 0)
+        # nenhuma linha de regua ficou maior que a coluna real
+        for line in preview.text.split("\n"):
+            if line and not line.strip("\u2500\u2550"):
+                self.assertLessEqual(len(line), 70)
+        # o ajuste e lembrado nas proximas atualizacoes
+        FakeView.wrap_cols = 70
+        try:
+            mpl.refresh_preview(self.source, preview)
+        finally:
+            FakeView.wrap_cols = None
+        self.assertEqual(mpl.PREVIEWS[preview.id()]["trim"], info["trim"])
+
+    def test_no_trim_when_everything_fits(self):
+        self.toggle()
+        preview = self.window.views()[-1]
+        self.assertEqual(mpl.PREVIEWS[preview.id()]["trim"], 0)
 
     def test_resize_refits_width(self):
         self.toggle()

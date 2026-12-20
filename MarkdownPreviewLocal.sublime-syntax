@@ -5,7 +5,7 @@
 # cores): o Sublime nao esconde texto, entao eles viram "espaco".
 #
 #   ‹ ›  negrito      ¦ ¦  italico      ¬ ¬  riscado
-#   « »  link         ¨ ¨  endereco do link      ` `  codigo inline
+#   « »  link (so o texto)      ` `  codigo inline
 name: Markdown Preview Local
 file_extensions: []
 scope: text.markdown.preview
@@ -112,9 +112,6 @@ contexts:
     - match: '«'
       scope: punctuation.hidden.preview
       push: link
-    - match: '¨'
-      scope: punctuation.hidden.preview
-      push: url
 
   bold:
     - meta_content_scope: markup.bold.preview
@@ -144,9 +141,3 @@ contexts:
       pop: true
     - include: line-end
     - include: inline
-  url:
-    - meta_content_scope: markup.url.preview
-    - match: '¨'
-      scope: punctuation.hidden.preview
-      pop: true
-    - include: line-end
