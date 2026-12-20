@@ -1,0 +1,69 @@
+{
+  "name": "MarkdownPreviewLocal",
+  "globals": {
+    "background": "#ffffff",
+    "foreground": "#1f2328",
+    "caret": "#0969da",
+    "selection": "#b6e3ff",
+    "line_highlight": "#f6f8fa"
+  },
+  "rules": [
+    {
+      "scope": "markup.heading.1.preview",
+      "foreground": "#0969da",
+      "font_style": "bold"
+    },
+    {
+      "scope": "markup.heading.2.preview",
+      "foreground": "#1a7f37",
+      "font_style": "bold"
+    },
+    {
+      "scope": "markup.heading.3.preview",
+      "foreground": "#8250df",
+      "font_style": "bold"
+    },
+    {
+      "scope": "markup.bold.preview",
+      "foreground": "#1f2328",
+      "font_style": "bold"
+    },
+    {
+      "scope": "markup.italic.preview",
+      "font_style": "italic"
+    },
+    {
+      "scope": "markup.strikethrough.preview",
+      "foreground": "#6e7781",
+      "font_style": "strikethrough"
+    },
+    {
+      "scope": "markup.raw.inline.preview",
+      "foreground": "#cf222e",
+      "background": "#eff1f3"
+    },
+    {
+      "scope": "markup.raw.block.preview",
+      "foreground": "#24292e",
+      "background": "#f6f8fa"
+    },
+    {
+      "scope": "markup.underline.link.preview",
+      "foreground": "#0969da",
+      "font_style": "underline"
+    },
+    {
+      "scope": "markup.quote.preview",
+      "foreground": "#57606a",
+      "font_style": "italic"
+    },
+    {
+      "scope": "comment.preview",
+      "foreground": "#6e7781"
+    },
+    {
+      "scope": "punctuation.hidden.preview",
+      "foreground": "#ffffff"
+    }
+  ]
+}

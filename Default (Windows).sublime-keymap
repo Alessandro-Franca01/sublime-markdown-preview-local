@@ -1,0 +1,1 @@
+[{"command":"markdown_preview_local_toggle","context":[{"key":"selector","operand":"text.html.markdown","operator":"equal"}],"keys":["ctrl+alt+m"]},{"args":{"parser":"markdown","target":"browser"},"command":"markdown_preview","context":[{"key":"selector","operand":"text.html.markdown","operator":"equal"}],"keys":["ctrl+alt+b"]}]

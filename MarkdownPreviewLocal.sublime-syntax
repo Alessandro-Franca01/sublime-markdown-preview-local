@@ -1,0 +1,47 @@
+%YAML 1.2
+---
+name: Markdown Preview Local
+file_extensions: []
+scope: text.markdown.preview
+
+contexts:
+  main:
+    - match: '^█ .*$'
+      scope: markup.heading.1.preview
+    - match: '^▌ .*$'
+      scope: markup.heading.2.preview
+    - match: '^▸ .*$'
+      scope: markup.heading.3.preview
+    - match: '^[═─]{10,}$'
+      scope: comment.preview
+    - match: '^[┌└].*$'
+      scope: comment.preview
+    - match: '^│.*$'
+      scope: markup.raw.block.preview
+    - match: '^┃.*$'
+      scope: markup.quote.preview
+    - match: '(\*\*)([^*]+)(\*\*)'
+      captures:
+        0: markup.bold.preview
+        1: punctuation.hidden.preview
+        3: punctuation.hidden.preview
+    - match: '(~~)([^~]+)(~~)'
+      captures:
+        0: markup.strikethrough.preview
+        1: punctuation.hidden.preview
+        3: punctuation.hidden.preview
+    - match: '(`)([^`]+)(`)'
+      captures:
+        0: markup.raw.inline.preview
+        1: punctuation.hidden.preview
+        3: punctuation.hidden.preview
+    - match: '(«)([^»]+)(»)'
+      captures:
+        0: markup.underline.link.preview
+        1: punctuation.hidden.preview
+        3: punctuation.hidden.preview
+    - match: '(\*)([^*]+)(\*)'
+      captures:
+        0: markup.italic.preview
+        1: punctuation.hidden.preview
+        3: punctuation.hidden.preview
