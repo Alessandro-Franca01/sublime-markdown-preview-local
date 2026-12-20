@@ -9,12 +9,21 @@
 # Compatibilidade: sem .python-version o Sublime roda este arquivo no
 # Python 3.3. Nada de f-strings, re.fullmatch, max(default=) etc.
 
+import hashlib
 import os
 import re
+import tempfile
 import unicodedata
+import webbrowser
+from urllib.request import pathname2url
 
 import sublime
 import sublime_plugin
+
+try:
+    from . import mpl_html          # dentro do Sublime (pacote)
+except (ImportError, ValueError):   # fora dele (testes): modulo solto
+    import mpl_html
 
 
 # ---------------------------------------------------------------------------
@@ -586,7 +595,7 @@ def refresh_preview(source, preview, force=False, remeasure=False):
         text, line_map = render_markdown(markdown, width)
         PREVIEWS[preview.id()] = {
             "source_id": source.id(), "line_map": line_map, "text": text,
-            "width": width, "raw": raw, "trim": trim,
+            "width": width, "raw": raw, "trim": trim, "dirty": True,
         }
         if text != shown:
             show_text(preview, text)
@@ -595,6 +604,78 @@ def refresh_preview(source, preview, force=False, remeasure=False):
         if width <= MIN_WIDTH or not overflow:
             break
         trim = raw - width + overflow + 1
+
+
+# preview_id -> (vista_fonte, vista_previa): o que a sincronia de rolagem vigia
+VIEWS = {}
+POLL = {"running": False}
+POLL_MS = 80
+
+
+def layout_y(view, row):
+    return view.text_to_layout(view.text_point(row, 0))[1]
+
+
+def sync_scroll(source, preview, line_map):
+    """Alinha o topo da previa ao topo da tela do documento.
+
+    Linhas da fonte que viram a mesma linha da previa (um paragrafo juntado,
+    por exemplo) formam um grupo; a posicao dentro do grupo e interpolada,
+    entao a previa anda junto, sem pular de paragrafo em paragrafo."""
+    if not line_map:
+        return
+    top = source.viewport_position()[1]
+    last_row = len(line_map) - 1
+    row = source.rowcol(source.layout_to_text((0, top)))[0]
+    row = max(0, min(row, last_row))
+    first = last = row
+    while first > 0 and line_map[first - 1] == line_map[row]:
+        first -= 1
+    while last < last_row and line_map[last + 1] == line_map[row]:
+        last += 1
+
+    y_start = layout_y(source, first)
+    if last < last_row:
+        y_end = layout_y(source, last + 1)
+        preview_end = layout_y(preview, line_map[last + 1])
+    else:
+        y_end = source.layout_extent()[1]
+        preview_end = preview.layout_extent()[1]
+    fraction = 0.0
+    if y_end > y_start:
+        fraction = max(0.0, min(1.0, (top - y_start) / float(y_end - y_start)))
+    preview_start = layout_y(preview, line_map[row])
+    target = preview_start + fraction * (preview_end - preview_start)
+    preview.set_viewport_position((0, target), False)
+
+
+def poll_scroll():
+    """O Sublime nao avisa quando a tela rola; entao confere a posicao da
+    tela do documento varias vezes por segundo e so age se ela mudou (ou se a
+    previa foi redesenhada). Rolar a previa na mao nao e desfeito."""
+    if not VIEWS:
+        POLL["running"] = False
+        return
+    for preview_id, (source, preview) in list(VIEWS.items()):
+        info = PREVIEWS.get(preview_id)
+        if not info or not source.is_valid() or not preview.is_valid():
+            VIEWS.pop(preview_id, None)
+            continue
+        top = source.viewport_position()[1]
+        if info.get("dirty") or info.get("top") != top:
+            info["dirty"] = False
+            info["top"] = top
+            try:
+                sync_scroll(source, preview, info["line_map"])
+            except Exception as error:      # nunca derrubar o laco
+                print("MarkdownPreviewLocal: rolagem:", error)
+    sublime.set_timeout(poll_scroll, POLL_MS)
+
+
+def start_polling():
+    if not POLL["running"]:
+        POLL["running"] = True
+        sublime.set_timeout(poll_scroll, POLL_MS)
 
 
 def single_column_if_empty(window):
@@ -612,6 +693,7 @@ def close_preview(window, source):
     if preview_id is None:
         return False
     PREVIEWS.pop(preview_id, None)
+    VIEWS.pop(preview_id, None)
     preview = find_view(window, preview_id)
     if preview is not None:
         preview.close()
@@ -728,12 +810,66 @@ class MarkdownPreviewLocalToggleCommand(sublime_plugin.TextCommand):
         window.set_view_index(preview, 1, 0)
 
         SOURCES[source.id()] = preview.id()
+        VIEWS[preview.id()] = (source, preview)
         refresh_preview(source, preview)
+        start_polling()
         window.focus_view(source)
         # O layout so assenta depois; remede a largura da coluna
         preview_id = preview.id()
         sublime.set_timeout(lambda: fit_width(window, preview_id), 150)
         sublime.status_message("Prévia de Markdown aberta (Ctrl+Alt+M fecha)")
+
+
+# ---------------------------------------------------------------------------
+# Previa no navegador (Ctrl+Alt+B), sem depender de outro plugin
+# ---------------------------------------------------------------------------
+
+def html_output_path(file_name, title):
+    """Caminho do HTML na pasta temporaria. Estavel por documento: abrir de
+    novo sobrescreve o mesmo arquivo em vez de acumular."""
+    folder = os.path.join(tempfile.gettempdir(), "MarkdownPreviewLocal")
+    stem = re.sub(r"[^\w.\-]+", "_", os.path.splitext(title)[0]) or "previa"
+    key = hashlib.md5((file_name or title).encode("utf-8")).hexdigest()[:8]
+    return os.path.join(folder, "%s-%s.html" % (stem, key))
+
+
+def build_page(text, file_name, view_name):
+    """(titulo, html) do documento; caminhos relativos (imagens, links)
+    resolvem a partir da pasta do arquivo."""
+    title = os.path.basename(file_name) if file_name else (
+        view_name or "sem titulo")
+    base_dir = os.path.dirname(file_name) if file_name else None
+    return title, mpl_html.render_document(text, title, base_dir)
+
+
+def open_in_browser(path):
+    return webbrowser.open_new_tab("file:" + pathname2url(path))
+
+
+class MarkdownPreviewLocalBrowserCommand(sublime_plugin.TextCommand):
+    def run(self, edit):
+        view = self.view
+        text = view.substr(sublime.Region(0, view.size()))
+        title, page = build_page(text, view.file_name(), view.name())
+        path = html_output_path(view.file_name(), title)
+        try:
+            folder = os.path.dirname(path)
+            if not os.path.isdir(folder):
+                os.makedirs(folder)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(page)
+            opened = open_in_browser(path)
+        except (OSError, webbrowser.Error) as error:
+            sublime.error_message(
+                "Markdown Preview Local: nao consegui abrir no navegador.\n\n"
+                "%s" % error)
+            return
+        if opened:
+            sublime.status_message("Prévia aberta no navegador: " + path)
+        else:
+            sublime.error_message(
+                "Markdown Preview Local: nenhum navegador respondeu.\n\n"
+                "A página foi salva em:\n%s" % path)
 
 
 class MarkdownPreviewLocalListener(sublime_plugin.EventListener):
@@ -767,31 +903,16 @@ class MarkdownPreviewLocalListener(sublime_plugin.EventListener):
         sublime.set_timeout_async(later, 250)
 
     def on_selection_modified_async(self, view):
+        # Mover o cursor rola a tela do documento; a sincronia de rolagem
+        # (poll_scroll) cuida da previa. Aqui so garante que ela confira.
         preview_id = SOURCES.get(view.id())
-        if preview_id is None or not view.sel():
-            return
-        info = PREVIEWS.get(preview_id)
-        if not info:
-            return
-        window = view.window()
-        if window is None:
-            return
-        preview = find_view(window, preview_id)
-        if preview is None:
-            return
-        source_line, _ = view.rowcol(view.sel()[0].begin())
-        line_map = info["line_map"]
-        if source_line >= len(line_map):
-            return
-        preview_line = line_map[source_line]
-        point = preview.text_point(preview_line, 0)
-        # Rola a previa para acompanhar o cursor, sem roubar o foco
-        preview.set_viewport_position(
-            (0, preview.text_to_layout(point)[1] - 80), False
-        )
+        info = PREVIEWS.get(preview_id) if preview_id is not None else None
+        if info:
+            info["dirty"] = True
 
     def on_close(self, view):
         # Fechou a previa: limpa o registro
+        VIEWS.pop(view.id(), None)
         if view.id() in PREVIEWS:
             source_id = PREVIEWS.pop(view.id())["source_id"]
             SOURCES.pop(source_id, None)
@@ -799,6 +920,7 @@ class MarkdownPreviewLocalListener(sublime_plugin.EventListener):
         preview_id = SOURCES.pop(view.id(), None)
         if preview_id is not None:
             PREVIEWS.pop(preview_id, None)
+            VIEWS.pop(preview_id, None)
             window = view.window()
             if window is not None:
                 preview = find_view(window, preview_id)

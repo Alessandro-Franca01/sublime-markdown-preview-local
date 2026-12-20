@@ -10,13 +10,30 @@ usando o que o Sublime já traz.
 2. Apertar **Ctrl+Alt+M** (ou `Ctrl+Shift+P` e escolher
    *Markdown Preview Local: Abrir/Fechar Prévia*).
 3. A prévia abre na coluna da direita, formatada com as cores do tema.
-4. Editar à esquerda: a prévia atualiza sozinha e rola acompanhando
-   o cursor.
-5. Ctrl+Alt+M de novo fecha a prévia e volta para uma coluna.
+4. Editar à esquerda: a prévia atualiza sozinha.
+5. Rolar a tela do documento (ou mover o cursor) rola a prévia junto,
+   alinhada ao mesmo trecho, mesmo em documento longo. Rolar a prévia
+   com o mouse não é desfeito, até a tela do documento se mexer de novo.
+6. Ctrl+Alt+M de novo fecha a prévia e volta para uma coluna.
 
-Para a prévia **no navegador** (plugin MarkdownPreview, que já estava
-instalado), o atalho é **Ctrl+Alt+B**: abre direto no Chrome, sem
-passar pela paleta de comandos nem escolher conversor.
+## Prévia no navegador
+
+**Ctrl+Alt+B** (ou *Markdown Preview Local: Abrir no Navegador* na
+paleta) gera uma página HTML completa e abre no navegador padrão. Não
+depende de nenhum outro plugin.
+
+- A página é um arquivo único, com o estilo embutido (claro ou escuro
+  conforme o sistema), e fica em `%TEMP%\MarkdownPreviewLocal`. Abrir de
+  novo o mesmo documento sobrescreve o arquivo, sem acumular.
+- É um retrato do documento no momento do atalho (não atualiza
+  sozinha): aperte Ctrl+Alt+B de novo para ver as mudanças.
+- Funciona também em abas ainda não salvas.
+- Imagens e links relativos (`![x](img/a.png)`, `[y](../b.md)`) são
+  resolvidos a partir da pasta do arquivo.
+- Títulos ganham âncora (`[ver](#secao)` funciona), e há tabelas,
+  tarefas, listas aninhadas e alertas do GitHub (`> [!NOTE]`).
+- HTML escrito dentro do Markdown é mostrado como texto, não
+  executado (a única exceção é `<br>`).
 
 ## O que ele formata
 
@@ -49,18 +66,21 @@ O Sublime não renderiza HTML numa aba, então a prévia é texto
 formatado, não uma página web: não mostra imagens, o tamanho da
 fonte é um só e linhas longas quebram sem recuo. Cada trecho de
 negrito/itálico/link deixa uma coluna em branco de cada lado (o
-marcador invisível). Para a prévia idêntica à web, continua valendo o
-MarkdownPreview no navegador.
+marcador invisível). Para ver o documento como página web, use o
+Ctrl+Alt+B.
 
 ## Arquivos
 
-- `markdown_preview_local.py` — o plugin inteiro
+- `markdown_preview_local.py` — o plugin: prévia no Sublime, rolagem e
+  comando do navegador
+- `mpl_html.py` — conversor de Markdown para HTML (prévia no navegador)
 - `tests/test_render.py` — testes do renderizador (rodam sem o Sublime):
   `py -3 -m unittest discover -s tests`
 - `MarkdownPreviewLocal.sublime-syntax` — sintaxe da prévia (onde cada marcador vira cor)
 - `MarkdownPreviewLocal.sublime-color-scheme` — esquema de cores claro (paleta e estilos)
-- `Default.sublime-commands` — comando na paleta
-- `Default (Windows).sublime-keymap` — atalhos Ctrl+Alt+M e Ctrl+Alt+B
+- `Default.sublime-commands` — comandos na paleta
+- `Default (Windows).sublime-keymap` — atalhos Ctrl+Alt+M (prévia) e
+  Ctrl+Alt+B (navegador)
 
 Instalado em
 `%APPDATA%\Sublime Text\Packages\MarkdownPreviewLocal`.
