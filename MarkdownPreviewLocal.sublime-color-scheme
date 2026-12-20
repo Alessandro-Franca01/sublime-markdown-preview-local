@@ -1,31 +1,66 @@
 {
   "name": "MarkdownPreviewLocal",
-  "globals": {
-    "background": "#ffffff",
-    "foreground": "#1f2328",
-    "caret": "#0969da",
-    "selection": "#b6e3ff",
-    "line_highlight": "#f6f8fa"
+  "author": "MarkdownPreviewLocal",
+
+  // Paleta clara inspirada no GitHub. Os marcadores invisiveis da previa
+  // (punctuation.hidden.preview) usam a cor do fundo onde aparecem, por isso
+  // o fundo precisa ser opaco e conhecido.
+  "variables": {
+    "bg": "#ffffff",
+    "fg": "#1f2328",
+    "muted": "#656d76",
+    "border": "#d0d7de",
+    "blue": "#0969da",
+    "green": "#1a7f37",
+    "purple": "#8250df",
+    "red": "#cf222e",
+    "code_bg": "#f6f8fa",
+    "code_head_bg": "#eaeef2",
+    "inline_bg": "#eff1f3"
   },
+
+  "globals": {
+    "background": "var(bg)",
+    "foreground": "var(fg)",
+    "caret": "var(blue)",
+    "selection": "#b6e3ff",
+    "selection_border": "#b6e3ff",
+    "line_highlight": "var(bg)",
+    "invisibles": "var(border)"
+  },
+
   "rules": [
+    // --- Titulos --------------------------------------------------------
     {
       "scope": "markup.heading.1.preview",
-      "foreground": "#0969da",
+      "foreground": "var(blue)",
       "font_style": "bold"
     },
     {
       "scope": "markup.heading.2.preview",
-      "foreground": "#1a7f37",
+      "foreground": "var(green)",
       "font_style": "bold"
     },
     {
       "scope": "markup.heading.3.preview",
-      "foreground": "#8250df",
+      "foreground": "var(purple)",
       "font_style": "bold"
     },
     {
+      "scope": "markup.heading.4.preview",
+      "foreground": "var(fg)",
+      "font_style": "bold"
+    },
+    {
+      "scope": "markup.rule.h1.preview",
+      "foreground": "#54aeff"
+    },
+
+    // --- Texto inline ---------------------------------------------------
+    // Negrito/italico so mudam o estilo: dentro de um titulo ou citacao
+    // herdam a cor do contexto.
+    {
       "scope": "markup.bold.preview",
-      "foreground": "#1f2328",
       "font_style": "bold"
     },
     {
@@ -34,36 +69,89 @@
     },
     {
       "scope": "markup.strikethrough.preview",
-      "foreground": "#6e7781",
+      "foreground": "var(muted)",
       "font_style": "strikethrough"
     },
     {
       "scope": "markup.raw.inline.preview",
-      "foreground": "#cf222e",
-      "background": "#eff1f3"
-    },
-    {
-      "scope": "markup.raw.block.preview",
-      "foreground": "#24292e",
-      "background": "#f6f8fa"
+      "foreground": "var(red)",
+      "background": "var(inline_bg)"
     },
     {
       "scope": "markup.underline.link.preview",
-      "foreground": "#0969da",
+      "foreground": "var(blue)",
       "font_style": "underline"
     },
     {
+      "scope": "markup.url.preview",
+      "foreground": "var(muted)"
+    },
+
+    // --- Citacao --------------------------------------------------------
+    {
       "scope": "markup.quote.preview",
-      "foreground": "#57606a",
+      "foreground": "var(muted)",
       "font_style": "italic"
     },
     {
-      "scope": "comment.preview",
-      "foreground": "#6e7781"
+      "scope": "punctuation.definition.quote.preview",
+      "foreground": "var(purple)",
+      "font_style": ""
+    },
+
+    // --- Listas ---------------------------------------------------------
+    {
+      "scope": "markup.list.bullet.preview",
+      "foreground": "var(blue)"
     },
     {
+      "scope": "markup.list.number.preview",
+      "foreground": "var(blue)",
+      "font_style": "bold"
+    },
+    {
+      "scope": "markup.list.done.preview",
+      "foreground": "var(green)"
+    },
+    {
+      "scope": "markup.list.todo.preview",
+      "foreground": "var(muted)"
+    },
+
+    // --- Tabelas e linhas -----------------------------------------------
+    {
+      "scope": "punctuation.border.preview",
+      "foreground": "var(border)"
+    },
+
+    // --- Blocos de codigo -----------------------------------------------
+    // O plugin completa cada linha com espacos ate a largura da coluna,
+    // entao o fundo forma um retangulo.
+    {
+      "scope": "markup.raw.header.preview",
+      "foreground": "var(muted)",
+      "background": "var(code_head_bg)",
+      "font_style": "bold"
+    },
+    {
+      "scope": "markup.raw.block.preview",
+      "foreground": "#24292f",
+      "background": "var(code_bg)"
+    },
+    {
+      "scope": "markup.raw.block.preview punctuation.bar.preview",
+      "foreground": "var(border)",
+      "background": "var(code_bg)"
+    },
+
+    // --- Marcadores invisiveis ------------------------------------------
+    {
       "scope": "punctuation.hidden.preview",
-      "foreground": "#ffffff"
+      "foreground": "var(bg)"
+    },
+    {
+      "scope": "markup.raw.inline.preview punctuation.hidden.preview",
+      "foreground": "var(inline_bg)"
     }
   ]
 }

@@ -1,47 +1,152 @@
 %YAML 1.2
 ---
+# Sintaxe da previa. Os marcadores de 1 caractere que o plugin coloca em
+# volta do texto inline sao pintados com a cor do fundo (ver o esquema de
+# cores): o Sublime nao esconde texto, entao eles viram "espaco".
+#
+#   ‹ ›  negrito      ¦ ¦  italico      ¬ ¬  riscado
+#   « »  link         ¨ ¨  endereco do link      ` `  codigo inline
 name: Markdown Preview Local
 file_extensions: []
 scope: text.markdown.preview
 
 contexts:
   main:
-    - match: '^█ .*$'
+    # Bloco de codigo: toda linha comeca com ▎; a primeira e o cabecalho
+    - match: '^(?=▎)'
+      push: code-header
+
+    - match: '^█ '
       scope: markup.heading.1.preview
-    - match: '^▌ .*$'
+      push: heading-1
+    - match: '^▌ '
       scope: markup.heading.2.preview
-    - match: '^▸ .*$'
+      push: heading-2
+    - match: '^▸ '
       scope: markup.heading.3.preview
-    - match: '^[═─]{10,}$'
-      scope: comment.preview
-    - match: '^[┌└].*$'
-      scope: comment.preview
-    - match: '^│.*$'
+      push: heading-3
+    - match: '^▹ '
+      scope: markup.heading.4.preview
+      push: heading-4
+    - match: '^═+$'
+      scope: markup.rule.h1.preview
+
+    - match: '^(?=┃)'
+      push: quote
+
+    - match: '^(\s*)([•◦▪])(?= )'
+      captures:
+        2: markup.list.bullet.preview
+    - match: '^(\s*)(\d+\.)(?= )'
+      captures:
+        2: markup.list.number.preview
+    - match: '^(\s*)(☑)(?= )'
+      captures:
+        2: markup.list.done.preview
+    - match: '^(\s*)(☐)(?= )'
+      captures:
+        2: markup.list.todo.preview
+
+    # Tabelas e linhas horizontais
+    - match: '[┌┬┐├┼┤└┴┘│─]+'
+      scope: punctuation.border.preview
+
+    - include: inline
+
+  heading-1:
+    - meta_content_scope: markup.heading.1.preview
+    - include: line-end
+    - include: inline
+  heading-2:
+    - meta_content_scope: markup.heading.2.preview
+    - include: line-end
+    - include: inline
+  heading-3:
+    - meta_content_scope: markup.heading.3.preview
+    - include: line-end
+    - include: inline
+  heading-4:
+    - meta_content_scope: markup.heading.4.preview
+    - include: line-end
+    - include: inline
+
+  quote:
+    - meta_content_scope: markup.quote.preview
+    - match: '┃'
+      scope: punctuation.definition.quote.preview
+    - include: line-end
+    - include: inline
+
+  code-header:
+    # Primeira linha do bloco (nome da linguagem), depois o corpo
+    - match: '^▎.*\n?'
+      scope: markup.raw.header.preview
+      set: code-body
+  code-body:
+    - match: '^(?!▎)'
+      pop: true
+    - match: '^(▎)(.*)\n?'
       scope: markup.raw.block.preview
-    - match: '^┃.*$'
-      scope: markup.quote.preview
-    - match: '(\*\*)([^*]+)(\*\*)'
       captures:
-        0: markup.bold.preview
+        1: punctuation.bar.preview
+
+  line-end:
+    - match: '(?=$)'
+      pop: true
+
+  inline:
+    - match: '(`)([^`]*)(`)'
+      scope: markup.raw.inline.preview
+      captures:
         1: punctuation.hidden.preview
         3: punctuation.hidden.preview
-    - match: '(~~)([^~]+)(~~)'
-      captures:
-        0: markup.strikethrough.preview
-        1: punctuation.hidden.preview
-        3: punctuation.hidden.preview
-    - match: '(`)([^`]+)(`)'
-      captures:
-        0: markup.raw.inline.preview
-        1: punctuation.hidden.preview
-        3: punctuation.hidden.preview
-    - match: '(«)([^»]+)(»)'
-      captures:
-        0: markup.underline.link.preview
-        1: punctuation.hidden.preview
-        3: punctuation.hidden.preview
-    - match: '(\*)([^*]+)(\*)'
-      captures:
-        0: markup.italic.preview
-        1: punctuation.hidden.preview
-        3: punctuation.hidden.preview
+    - match: '‹'
+      scope: punctuation.hidden.preview
+      push: bold
+    - match: '¦'
+      scope: punctuation.hidden.preview
+      push: italic
+    - match: '¬'
+      scope: punctuation.hidden.preview
+      push: strike
+    - match: '«'
+      scope: punctuation.hidden.preview
+      push: link
+    - match: '¨'
+      scope: punctuation.hidden.preview
+      push: url
+
+  bold:
+    - meta_content_scope: markup.bold.preview
+    - match: '›'
+      scope: punctuation.hidden.preview
+      pop: true
+    - include: line-end
+    - include: inline
+  italic:
+    - meta_content_scope: markup.italic.preview
+    - match: '¦'
+      scope: punctuation.hidden.preview
+      pop: true
+    - include: line-end
+    - include: inline
+  strike:
+    - meta_content_scope: markup.strikethrough.preview
+    - match: '¬'
+      scope: punctuation.hidden.preview
+      pop: true
+    - include: line-end
+    - include: inline
+  link:
+    - meta_content_scope: markup.underline.link.preview
+    - match: '»'
+      scope: punctuation.hidden.preview
+      pop: true
+    - include: line-end
+    - include: inline
+  url:
+    - meta_content_scope: markup.url.preview
+    - match: '¨'
+      scope: punctuation.hidden.preview
+      pop: true
+    - include: line-end

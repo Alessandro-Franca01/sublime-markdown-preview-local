@@ -3,56 +3,81 @@
 #
 # O Sublime nao renderiza HTML numa aba, entao este plugin converte o
 # Markdown em texto formatado (titulos, listas, tabelas, codigo, links)
-# numa vista ao lado, com cores do tema atual, atualizando ao digitar.
+# numa vista ao lado, com cores do esquema MarkdownPreviewLocal, e
+# atualiza ao digitar.
+#
+# Compatibilidade: sem .python-version o Sublime roda este arquivo no
+# Python 3.3. Nada de f-strings, re.fullmatch, max(default=) etc.
 
 import os
 import re
+import unicodedata
 
 import sublime
 import sublime_plugin
 
 
 # ---------------------------------------------------------------------------
-# Conversao Markdown -> texto formatado + regioes de cor
+# Marcadores que a sintaxe da previa usa para colorir o texto
+# ---------------------------------------------------------------------------
+#
+# O Sublime nao esconde texto. Entao cada trecho inline fica entre dois
+# marcadores de 1 caractere; a sintaxe (MarkdownPreviewLocal.sublime-syntax)
+# pinta o marcador com a cor do fundo e o miolo com o estilo. Caracteres de
+# largura zero nao servem: o Sublime os mostra como <0x200b>. Todos estes
+# existem em Consolas, Cascadia e Courier New (Latin-1 / cp1252).
+
+BOLD = ("‹", "›")      # ‹ ›
+ITALIC = ("¦", "¦")    # ¦ ¦
+STRIKE = ("¬", "¬")    # ¬ ¬
+LINK = ("«", "»")      # « »
+URL = ("¨", "¨")       # ¨ ¨
+CODE = ("`", "`")
+
+# Prefixos de linha que a sintaxe reconhece
+H1, H2, H3, H4 = "█", "▌", "▸", "▹"   # █ ▌ ▸ ▹
+CODE_BAR = "▎"                                         # ▎
+QUOTE_BAR = "┃"                                        # ┃
+BULLETS = ("•", "◦", "▪")                    # • ◦ ▪
+TASK_DONE, TASK_TODO = "☑", "☐"                   # ☑ ☐
+
+MIN_WIDTH, MAX_WIDTH, DEFAULT_WIDTH = 40, 100, 80
+
+
+# ---------------------------------------------------------------------------
+# Texto inline
 # ---------------------------------------------------------------------------
 
-# Marcadores invisiveis que a sintaxe da previa usa para colorir o texto
-# Os marcadores sao a propria marcacao do Markdown; a sintaxe da previa
-# pinta os marcadores de branco (invisiveis no fundo branco) e o texto
-# com o estilo. Caracteres de largura zero nao servem: o Sublime os
-# mostra como <0x200b>.
-MARKERS = {
-    "bold": ("**", "**"),
-    "italic": ("*", "*"),
-    "code": ("`", "`"),
-    "link": ("«", "»"),
-    "strike": ("~~", "~~"),
-    "tablehead": ("**", "**"),
-}
-
+_TITLE = r"(?:\s+\"[^\"]*\")?"
 INLINE_PATTERNS = [
-    # (regex, tipo) -- a ordem importa: codigo e link antes de negrito/italico
+    # (regex, tipo). Vence o que comeca mais cedo; empate: ordem da lista.
     (re.compile(r"`([^`]+)`"), "code"),
-    (re.compile(r"!\[([^\]]*)\]\(([^)]+)\)"), "image"),
-    (re.compile(r"\[([^\]]+)\]\(([^)]+)\)"), "link"),
-    (re.compile(r"\*\*([^*]+)\*\*"), "bold"),
-    (re.compile(r"__([^_]+)__"), "bold"),
-    (re.compile(r"~~([^~]+)~~"), "strike"),
-    (re.compile(r"(?<![\w*])\*([^*\n]+)\*(?![\w*])"), "italic"),
-    (re.compile(r"(?<![\w_])_([^_\n]+)_(?![\w_])"), "italic"),
+    (re.compile(r"!\[([^\]]*)\]\(([^)\s]+)" + _TITLE + r"\)"), "image"),
+    (re.compile(r"\[([^\]]+)\]\(([^)\s]+)" + _TITLE + r"\)"), "link"),
+    (re.compile(r"<(https?://[^>\s]+)>"), "autolink"),
+    (re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)"), "bold"),
+    (re.compile(r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)"), "bold"),
+    (re.compile(r"~~(?=\S)(.+?)(?<=\S)~~"), "strike"),
+    (re.compile(r"(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])"),
+     "italic"),
+    (re.compile(r"(?<!\w)_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)"), "italic"),
 ]
+SPECIALS = re.compile(r"[`*_~\[<\\]")
+
+ESCAPE_RE = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|~>])")
+UNESCAPE_RE = re.compile("[-]")
 
 
-def render_inline(text, base_offset, regions):
-    """Remove a marcacao inline e registra as regioes de cor.
+def _wrap(marks, text):
+    return marks[0] + text + marks[1]
 
-    regions recebe tuplas (inicio, fim, tipo) em coordenadas do texto final.
-    Retorna o texto limpo.
-    """
+
+def _inline(text):
+    if not SPECIALS.search(text):
+        return text
     out = []
     pos = 0
-    length = len(text)
-    while pos < length:
+    while pos < len(text):
         best = None
         for pattern, kind in INLINE_PATTERNS:
             match = pattern.search(text, pos)
@@ -63,84 +88,214 @@ def render_inline(text, base_offset, regions):
             break
         match, kind = best
         out.append(text[pos:match.start()])
-        start = base_offset + sum(len(p) for p in out)
-        if kind == "image":
+        if kind == "code":
+            out.append(_wrap(CODE, match.group(1)))
+        elif kind == "image":
             label = "[imagem: %s]" % (match.group(1) or match.group(2))
-            out.append(MARKERS["link"][0] + label + MARKERS["link"][1])
-            regions.append((start, start + len(label), "link"))
-        elif kind == "link":
-            label = match.group(1)
-            url = match.group(2).strip()
-            out.append(MARKERS["link"][0] + label + MARKERS["link"][1])
-            regions.append((start, start + len(label), "link"))
+            out.append(_wrap(LINK, label))
+        elif kind in ("link", "autolink"):
+            if kind == "autolink":
+                label = url = match.group(1)
+            else:
+                label, url = match.group(1), match.group(2).strip()
+            out.append(_wrap(LINK, _inline(label)))
             if url and url != label and not url.startswith("#"):
-                suffix = " (%s)" % url
-                out.append(suffix)
-                regions.append(
-                    (start + len(label), start + len(label) + len(suffix), "url")
-                )
+                out.append(_wrap(URL, "(%s)" % url))
         else:
-            label = match.group(1)
-            open_m, close_m = MARKERS.get(kind, ("", ""))
-            out.append(open_m + label + close_m)
-            regions.append((start, start + len(label), kind))
+            marks = {"bold": BOLD, "italic": ITALIC, "strike": STRIKE}[kind]
+            out.append(_wrap(marks, _inline(match.group(1))))
         pos = match.end()
     return "".join(out)
 
 
-HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-FENCE_RE = re.compile(r"^\s*```(\S*)\s*$")
+def render_inline(text):
+    """Troca a marcacao inline (**, *, `, [a](b), ~~) pelos marcadores."""
+    text = ESCAPE_RE.sub(lambda m: chr(0xE000 + ord(m.group(1))), text)
+    text = _inline(text)
+    return UNESCAPE_RE.sub(lambda m: chr(ord(m.group()) - 0xE000), text)
+
+
+def cell_len(text):
+    """Largura em colunas: ideogramas/emoji largos contam 2, acentos 0."""
+    total = 0
+    for ch in text:
+        if unicodedata.combining(ch):
+            continue
+        total += 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+    return total
+
+
+def pad(text, width, align="left"):
+    gap = width - cell_len(text)
+    if gap <= 0:
+        return text
+    if align == "right":
+        return " " * gap + text
+    if align == "center":
+        return " " * (gap // 2) + text + " " * (gap - gap // 2)
+    return text + " " * gap
+
+
+# ---------------------------------------------------------------------------
+# Blocos
+# ---------------------------------------------------------------------------
+
+HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
+SETEXT_RE = re.compile(r"^ {0,3}(=+|-+)\s*$")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*(.*?)\s*$")
 HR_RE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
-QUOTE_RE = re.compile(r"^(\s*)>\s?(.*)$")
+QUOTE_RE = re.compile(r"^ {0,3}((?:>\s?)+)(.*)$")
 TASK_RE = re.compile(r"^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$")
 BULLET_RE = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 NUMBERED_RE = re.compile(r"^(\s*)(\d+)[.)]\s+(.*)$")
-TABLE_SEP_RE = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
+TABLE_SEP_CELL_RE = re.compile(r"^:?-+:?$")
+UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 
 
-def is_table_row(line):
-    stripped = line.strip()
-    return stripped.startswith("|") and stripped.count("|") >= 2
+def split_row(line):
+    text = line.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|") and not text.endswith("\\|"):
+        text = text[:-1]
+    return [cell.strip() for cell in UNESCAPED_PIPE_RE.split(text)]
 
 
-def render_markdown(source):
-    """Converte Markdown em (texto, regioes, mapa_de_linhas).
+def table_alignments(line):
+    """Alinhamentos se a linha for a separadora (---|:-:), senao None."""
+    if "-" not in line or not re.match(r"^[\s|:\-]+$", line):
+        return None
+    cells = split_row(line)
+    if not all(TABLE_SEP_CELL_RE.match(c) for c in cells):
+        return None
+    aligns = []
+    for cell in cells:
+        if cell.startswith(":") and cell.endswith(":"):
+            aligns.append("center")
+        elif cell.endswith(":"):
+            aligns.append("right")
+        else:
+            aligns.append("left")
+    return aligns
+
+
+def table_at(lines, index):
+    """Se uma tabela comeca em lines[index], devolve (cabecalho, alinh, fim)."""
+    if index + 1 >= len(lines) or "|" not in lines[index]:
+        return None
+    aligns = table_alignments(lines[index + 1])
+    if aligns is None:
+        return None
+    header = split_row(lines[index])
+    if len(header) != len(aligns):
+        return None
+    end = index + 2
+    while end < len(lines) and lines[end].strip() and "|" in lines[end]:
+        end += 1
+    return header, aligns, end
+
+
+def render_table(header, aligns, rows, width):
+    """Devolve as linhas da tabela: [(linha_texto, papel)] com papel em
+    top/head/sep/row/bottom, para mapear a rolagem."""
+    count = len(header)
+    rows = [(r + [""] * count)[:count] for r in rows]
+
+    def cells(row, bold=False):
+        result = []
+        for cell in row:
+            text = render_inline(cell)
+            result.append(_wrap(BOLD, text) if bold and text else text)
+        return result
+
+    head = cells(header, bold=True)
+    body = [cells(r) for r in rows]
+    cols = [max([cell_len(head[i])] + [cell_len(r[i]) for r in body] + [1])
+            for i in range(count)]
+    boxed_width = sum(cols) + 3 * count + 1
+
+    if boxed_width > width:
+        # Larga demais para caixa alinhada: linhas simples, sem enchimento
+        sep = "─" * min(width, max(10, cell_len(" │ ".join(head))))
+        result = [(" │ ".join(head), "head"), (sep, "sep")]
+        result += [(" │ ".join(r), "row") for r in body]
+        return result
+
+    def rule(left, mid, right):
+        return left + mid.join("─" * (w + 2) for w in cols) + right
+
+    def line(row):
+        return "│" + "│".join(
+            " " + pad(row[i], cols[i], aligns[i]) + " "
+            for i in range(count)) + "│"
+
+    result = [(rule("┌", "┬", "┐"), "top"),
+              (line(head), "head"),
+              (rule("├", "┼", "┤"), "sep")]
+    result += [(line(r), "row") for r in body]
+    result.append((rule("└", "┴", "┘"), "bottom"))
+    return result
+
+
+def render_markdown(source, width=DEFAULT_WIDTH):
+    """Converte Markdown em (texto, mapa_de_linhas).
 
     mapa_de_linhas[i] = linha da previa correspondente a linha i da fonte,
     usado para sincronizar a rolagem.
     """
-    lines = source.split("\n")
-    out_lines = []
-    regions = []  # (inicio, fim, tipo) em coordenadas do texto final
-    line_map = []
-    offset = 0  # posicao do inicio da proxima linha no texto final
+    width = max(MIN_WIDTH, min(width, MAX_WIDTH))
+    lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    total = len(lines)
+    out = []
+    line_map = [0] * total
 
-    def emit(text, kind=None, inline=True):
-        nonlocal offset
-        start = offset
-        if inline:
-            text = render_inline(text, start, regions)
-        out_lines.append(text)
-        if kind:
-            regions.append((start, start + len(text), kind))
-        offset += len(text) + 1
-        return len(out_lines) - 1
+    def emit(text, inline=True):
+        out.append(render_inline(text) if inline else text)
+        return len(out) - 1
 
-    in_code = False
-    in_front_matter = False
-    prev_was_table = False
-    prev_table_header = ""
-    pending_para = []  # [(indice_na_fonte, texto)] paragrafo sendo juntado
-    pending_item = []  # item de lista + continuacoes, juntados numa linha
+    def blank():
+        if out and out[-1] != "":
+            out.append("")
+
+    def code_line(text):
+        return CODE_BAR + " " + pad(text.expandtabs(4), width - 2)
+
+    def heading(level, title):
+        blank()
+        first = len(out)
+        if level == 1:
+            emit(H1 + " " + title)
+            emit("═" * width, inline=False)
+        elif level == 2:
+            emit(H2 + " " + title)
+            emit("─" * width, inline=False)
+        elif level == 3:
+            emit(H3 + " " + title)
+        else:
+            emit(H4 + " " + title)
+        return first
+
+    pending_para = []   # [(indice_na_fonte, texto)]
+    pending_item = []   # item de lista + continuacoes, juntados numa linha
+    list_stack = []     # recuos dos niveis de lista abertos
 
     def flush_para():
         if not pending_para:
             return
-        joined = " ".join(t.strip() for _, t in pending_para)
-        preview_line = emit(joined)
-        for src_index, _ in pending_para:
-            line_map[src_index] = preview_line
-        pending_para.clear()
+        segment, pieces = [], []
+        for src_index, text in pending_para:
+            hard_break = text.endswith("  ") or text.endswith("\\")
+            segment.append((src_index, text.strip().rstrip("\\").strip()))
+            if hard_break:
+                pieces.append(segment)
+                segment = []
+        if segment:
+            pieces.append(segment)
+        for piece in pieces:
+            row = emit(" ".join(t for _, t in piece))
+            for src_index, _ in piece:
+                line_map[src_index] = row
+        del pending_para[:]
 
     def flush_item():
         if not pending_item:
@@ -148,170 +303,201 @@ def render_markdown(source):
         joined = pending_item[0][1]
         for _, extra in pending_item[1:]:
             joined += " " + extra
-        preview_line = emit(joined)
+        row = emit(joined)
         for src_index, _ in pending_item:
-            line_map[src_index] = preview_line
-        pending_item.clear()
+            line_map[src_index] = row
+        del pending_item[:]
 
     def flush_all():
         flush_para()
         flush_item()
 
-    for index, raw in enumerate(lines):
-        line_map.append(len(out_lines))
+    def list_depth(indent):
+        while list_stack and list_stack[-1] > indent:
+            list_stack.pop()
+        if not list_stack or list_stack[-1] < indent:
+            list_stack.append(indent)
+        return len(list_stack) - 1
+
+    def add_item(index, indent_text, prefix_for, text):
+        flush_all()
+        depth = list_depth(len(indent_text.expandtabs(4)))
+        line_map[index] = len(out)
+        pending_item.append((index, "  " * depth + prefix_for(depth) + text))
+
+    fence = None            # (caractere, tamanho) do bloco aberto
+    in_front_matter = False
+    if total > 1 and lines[0].strip() == "---":
+        in_front_matter = any(l.strip() in ("---", "...") for l in lines[1:])
+
+    index = 0
+    while index < total:
+        raw = lines[index]
+        line_map[index] = len(out)
 
         # Front matter YAML no comeco do arquivo: nao mostrar
-        if index == 0 and raw.strip() == "---":
-            in_front_matter = True
-            continue
-        if in_front_matter:
-            if raw.strip() in ("---", "..."):
-                in_front_matter = False
+        if index == 0 and in_front_matter:
+            index += 1
+            while index < total:
+                line_map[index] = 0
+                done = lines[index].strip() in ("---", "...")
+                index += 1
+                if done:
+                    break
+            in_front_matter = False
             continue
 
-        fence = FENCE_RE.match(raw)
-        if fence:
-            flush_all()
-            line_map[index] = len(out_lines)
-            if in_code:
-                emit("└" + "─" * 40, kind="fence", inline=False)
-                in_code = False
+        # Bloco de codigo cercado
+        marker = FENCE_RE.match(raw)
+        if fence is not None:
+            if (marker and marker.group(1)[0] == fence[0]
+                    and len(marker.group(1)) >= fence[1]
+                    and not marker.group(2)):
+                emit(code_line(""), inline=False)
+                blank()
+                fence = None
             else:
-                lang = fence.group(1)
-                label = "┌─ " + lang if lang else "┌" + "─" * 40
-                emit(label, kind="fence", inline=False)
-                in_code = True
-            prev_was_table = False
+                emit(code_line(raw), inline=False)
+            index += 1
             continue
-        if in_code:
-            emit("│ " + raw, kind="codeblock", inline=False)
+        if marker and not (marker.group(1)[0] == "`"
+                           and "`" in marker.group(2)):
+            flush_all()
+            del list_stack[:]
+            blank()
+            line_map[index] = len(out)
+            lang = marker.group(2).split(" ")[0] if marker.group(2) else ""
+            emit(code_line(lang), inline=False)
+            fence = (marker.group(1)[0], len(marker.group(1)))
+            index += 1
             continue
 
         if not raw.strip():
             flush_all()
-            line_map[index] = len(out_lines)
-            emit("", inline=False)
-            prev_was_table = False
+            blank()
+            line_map[index] = len(out)
+            index += 1
             continue
 
-        heading = HEADING_RE.match(raw)
-        if heading:
+        # Titulo no estilo "Texto\n=====" / "Texto\n-----"
+        setext = SETEXT_RE.match(raw)
+        if setext and pending_para:
+            level = 1 if setext.group(1)[0] == "=" else 2
+            title = " ".join(t.strip() for _, t in pending_para)
+            row = heading(level, title)
+            for src_index, _ in pending_para:
+                line_map[src_index] = row
+            line_map[index] = row
+            del pending_para[:]
+            del list_stack[:]
+            index += 1
+            continue
+
+        atx = HEADING_RE.match(raw)
+        if atx:
             flush_all()
-            line_map[index] = len(out_lines)
-            level = len(heading.group(1))
-            title = heading.group(2)
-            if out_lines and out_lines[-1].strip():
-                emit("", inline=False)
-            if level == 1:
-                emit("█ " + title.upper(), inline=False)
-                emit("═" * max(10, len(title) + 2), inline=False)
-            elif level == 2:
-                emit("▌ " + title, inline=False)
-                emit("─" * max(10, len(title) + 2), inline=False)
-            else:
-                emit("▸ " + title, inline=False)
-            prev_was_table = False
+            del list_stack[:]
+            line_map[index] = heading(len(atx.group(1)), atx.group(2))
+            index += 1
             continue
 
         if HR_RE.match(raw):
             flush_all()
-            line_map[index] = len(out_lines)
-            emit("─" * 60, kind="fence", inline=False)
-            prev_was_table = False
+            del list_stack[:]
+            blank()
+            line_map[index] = len(out)
+            emit("─" * width, inline=False)
+            blank()
+            index += 1
             continue
 
-        if is_table_row(raw):
+        table = table_at(lines, index)
+        if table:
             flush_all()
-            line_map[index] = len(out_lines)
-            if TABLE_SEP_RE.match(raw) and "-" in raw:
-                header = prev_table_header or raw
-                sep = "".join("┼" if ch == "|" else "─" for ch in header)
-                emit(sep, kind="fence", inline=False)
-            else:
-                kind = "tablehead" if not prev_was_table else None
-                if kind:
-                    prev_table_header = raw.rstrip()
-                    emit(MARKERS["tablehead"][0] + raw.rstrip()
-                         + MARKERS["tablehead"][1], inline=False)
-                else:
-                    emit(raw.rstrip())
-            prev_was_table = True
+            del list_stack[:]
+            header, aligns, end = table
+            rows = [split_row(lines[i]) for i in range(index + 2, end)]
+            rendered = render_table(header, aligns, rows, width)
+            first = len(out)
+            has_top = rendered[0][1] == "top"
+            for text, role in rendered:
+                emit(text, inline=False)
+            # fonte: cabecalho, separador, linhas -> linhas da previa
+            head_row = first + (1 if has_top else 0)
+            line_map[index] = first
+            line_map[index + 1] = head_row + 1
+            for offset, i in enumerate(range(index + 2, end)):
+                line_map[i] = head_row + 2 + offset
+            blank()
+            index = end
             continue
-        prev_was_table = False
 
         quote = QUOTE_RE.match(raw)
         if quote:
             flush_all()
-            line_map[index] = len(out_lines)
-            emit(quote.group(1) + "┃ " + quote.group(2), inline=False)
+            del list_stack[:]
+            depth = quote.group(1).count(">")
+            bars = (QUOTE_BAR + " ") * depth
+            text = quote.group(2)
+            line_map[index] = len(out)
+            emit(bars + render_inline(text) if text else bars.rstrip(),
+                 inline=False)
+            index += 1
             continue
 
         task = TASK_RE.match(raw)
         if task:
-            flush_all()
-            line_map[index] = len(out_lines)
-            box = "☑" if task.group(2).lower() == "x" else "☐"
-            pending_item.append(
-                (index, "%s%s %s" % (task.group(1), box, task.group(3))))
+            box = TASK_DONE if task.group(2).lower() == "x" else TASK_TODO
+            add_item(index, task.group(1), lambda depth: box + " ",
+                     task.group(3))
+            index += 1
             continue
 
         bullet = BULLET_RE.match(raw)
         if bullet:
-            flush_all()
-            line_map[index] = len(out_lines)
-            pending_item.append(
-                (index, "%s• %s" % (bullet.group(1), bullet.group(2))))
+            add_item(index, bullet.group(1),
+                     lambda depth: BULLETS[depth % len(BULLETS)] + " ",
+                     bullet.group(2))
+            index += 1
             continue
 
         numbered = NUMBERED_RE.match(raw)
         if numbered:
-            flush_all()
-            line_map[index] = len(out_lines)
-            pending_item.append((index, "%s%s. %s" % (
-                numbered.group(1), numbered.group(2), numbered.group(3))))
+            add_item(index, numbered.group(1),
+                     lambda depth: numbered.group(2) + ". ",
+                     numbered.group(3))
+            index += 1
             continue
 
         # Linha comum: junta com as vizinhas do mesmo paragrafo, para a
         # marcacao que atravessa linhas (**negrito** quebrado) funcionar
         if raw[:1] in (" ", "\t") and pending_item:
-            # Continuacao de item de lista
-            pending_item.append((index, raw.strip()))
+            pending_item.append((index, raw.strip()))   # continuacao de item
         elif raw[:1] in (" ", "\t") and pending_para:
             flush_para()
-            line_map[index] = len(out_lines)
+            line_map[index] = len(out)
             emit(raw.rstrip())
         else:
             flush_item()
+            del list_stack[:]
             pending_para.append((index, raw))
+        index += 1
 
     flush_all()
-    if in_code:
-        emit("└" + "─" * 40, kind="fence", inline=False)
-
-    return "\n".join(out_lines), regions, line_map
+    if fence is not None:
+        emit(code_line(""), inline=False)
+    while out and out[-1] == "":
+        out.pop()
+    last = max(len(out) - 1, 0)
+    line_map = [min(row, last) for row in line_map]
+    return "\n".join(out), line_map
 
 
 # ---------------------------------------------------------------------------
 # Vista de previa
 # ---------------------------------------------------------------------------
 
-REGION_SCOPES = {
-    "h1": "markup.heading.1.markdown",
-    "h2": "markup.heading.2.markdown",
-    "h3": "markup.heading.3.markdown",
-    "bold": "markup.bold.markdown",
-    "italic": "markup.italic.markdown",
-    "strike": "markup.strikethrough.markdown",
-    "code": "markup.raw.inline.markdown",
-    "codeblock": "markup.raw.block.markdown",
-    "fence": "comment",
-    "link": "markup.underline.link.markdown",
-    "url": "comment",
-    "quote": "markup.quote.markdown",
-    "tablehead": "markup.bold.markdown",
-}
-
-# preview_id -> {"source_id": int, "line_map": [...]}
+# preview_id -> {"source_id": int, "line_map": [...], "text": str, "width": int}
 PREVIEWS = {}
 # source_id -> preview_id
 SOURCES = {}
@@ -326,24 +512,48 @@ def find_view(window, view_id):
     return None
 
 
-def apply_regions(view, regions):
-    # A cor da previa vem da sintaxe MarkdownPreviewLocal, nao de regioes:
-    # regioes do Sublime pintam o fundo e deixam o texto ilegiveis aqui.
-    pass
+def preview_width(view):
+    """Colunas disponiveis na vista; DEFAULT_WIDTH se ainda nao mediu."""
+    try:
+        extent = view.viewport_extent()[0]
+        em = view.em_width()
+        margin = view.settings().get("margin", 0) or 0
+        cols = int((extent - 2 * margin) / em) - 3
+    except Exception:
+        return DEFAULT_WIDTH
+    if cols < MIN_WIDTH // 2:
+        return DEFAULT_WIDTH
+    return max(MIN_WIDTH, min(cols, MAX_WIDTH))
 
 
-def refresh_preview(source, preview):
-    text, regions, line_map = render_markdown(
-        source.substr(sublime.Region(0, source.size()))
+def refresh_preview(source, preview, force=False):
+    width = preview_width(preview)
+    text, line_map = render_markdown(
+        source.substr(sublime.Region(0, source.size())), width
     )
+    previous = PREVIEWS.get(preview.id())
+    PREVIEWS[preview.id()] = {
+        "source_id": source.id(), "line_map": line_map,
+        "text": text, "width": width,
+    }
+    if previous and not force and previous["text"] == text:
+        return
     viewport = preview.viewport_position()
     preview.set_read_only(False)
     preview.run_command("select_all")
     preview.run_command("insert", {"characters": text})
     preview.set_read_only(True)
-    apply_regions(preview, regions)
     preview.set_viewport_position(viewport, False)
-    PREVIEWS[preview.id()] = {"source_id": source.id(), "line_map": line_map}
+
+
+def single_column_if_empty(window):
+    """Volta para uma coluna so, se nao sobrou vista no grupo 1."""
+    if window.num_groups() > 1 and not window.views_in_group(1):
+        window.set_layout({
+            "cols": [0.0, 1.0],
+            "rows": [0.0, 1.0],
+            "cells": [[0, 0, 1, 1]],
+        })
 
 
 def close_preview(window, source):
@@ -354,15 +564,70 @@ def close_preview(window, source):
     preview = find_view(window, preview_id)
     if preview is not None:
         preview.close()
-    # Volta para uma coluna so, se nao sobrou outra vista no grupo 1
-    if window.num_groups() > 1 and not window.views_in_group(1):
-        window.set_layout({
-            "cols": [0.0, 1.0],
-            "rows": [0.0, 1.0],
-            "cells": [[0, 0, 1, 1]],
-        })
+    single_column_if_empty(window)
     window.focus_view(source)
     return True
+
+
+PREVIEW_TITLE = "Pr\u00e9via: "
+
+
+def close_orphan_previews():
+    """Fecha previas que o plugin nao conhece.
+
+    O Sublime restaura vistas sem arquivo ao reabrir (hot exit), e recarregar
+    o plugin zera PREVIEWS: a vista volta com o texto e a renderizacao
+    antigos, sem nada que a atualize. Melhor fechar; Ctrl+Alt+M abre de novo.
+    """
+    for window in sublime.windows():
+        closed = False
+        for view in window.views():
+            if (view.id() not in PREVIEWS and view.is_scratch()
+                    and (view.name() or "").startswith(PREVIEW_TITLE)):
+                view.close()
+                closed = True
+        if closed:
+            single_column_if_empty(window)
+
+
+def plugin_loaded():
+    # A janela pode ainda estar restaurando as abas: varre duas vezes
+    sublime.set_timeout(close_orphan_previews, 300)
+    sublime.set_timeout(close_orphan_previews, 2500)
+
+
+def fit_width(window, preview_id):
+    """Refaz a previa se a largura da coluna mudou (janela redimensionada,
+    layout aplicado so depois de abrir)."""
+    info = PREVIEWS.get(preview_id)
+    preview = find_view(window, preview_id)
+    if not info or preview is None:
+        return
+    source = find_view(window, info["source_id"])
+    if source is not None and abs(preview_width(preview) - info["width"]) >= 2:
+        refresh_preview(source, preview, force=True)
+
+
+PREVIEW_SETTINGS = {
+    "word_wrap": True,
+    "wrap_width": 0,
+    "draw_centered": False,
+    "line_numbers": False,
+    "gutter": False,
+    "margin": 14,
+    "font_size": 13,
+    "line_padding_top": 2,
+    "line_padding_bottom": 2,
+    "scroll_past_end": False,
+    "rulers": [],
+    "draw_white_space": "none",
+    "draw_indent_guides": False,
+    "highlight_line": False,
+    "match_brackets": False,
+    "auto_complete": False,
+    "spell_check": False,
+    "caret_style": "solid",
+}
 
 
 class MarkdownPreviewLocalToggleCommand(sublime_plugin.TextCommand):
@@ -395,21 +660,15 @@ class MarkdownPreviewLocalToggleCommand(sublime_plugin.TextCommand):
         if not name and source.file_name():
             name = os.path.basename(source.file_name())
         name = name or "sem titulo"
-        preview.set_name("Prévia: " + name)
+        preview.set_name(PREVIEW_TITLE + name)
         preview.set_scratch(True)
         preview.assign_syntax(
             "Packages/MarkdownPreviewLocal/"
             "MarkdownPreviewLocal.sublime-syntax"
         )
         settings = preview.settings()
-        settings.set("word_wrap", True)
-        settings.set("line_numbers", False)
-        settings.set("gutter", False)
-        settings.set("margin", 14)
-        settings.set("font_size", 13)
-        settings.set("scroll_past_end", False)
-        settings.set("rulers", [])
-        settings.set("draw_white_space", "none")
+        for key, value in PREVIEW_SETTINGS.items():
+            settings.set(key, value)
         settings.set(
             "color_scheme",
             "Packages/MarkdownPreviewLocal/"
@@ -420,10 +679,23 @@ class MarkdownPreviewLocalToggleCommand(sublime_plugin.TextCommand):
         SOURCES[source.id()] = preview.id()
         refresh_preview(source, preview)
         window.focus_view(source)
+        # O layout so assenta depois; remede a largura da coluna
+        preview_id = preview.id()
+        sublime.set_timeout(lambda: fit_width(window, preview_id), 150)
         sublime.status_message("Prévia de Markdown aberta (Ctrl+Alt+M fecha)")
 
 
 class MarkdownPreviewLocalListener(sublime_plugin.EventListener):
+    def on_activated_async(self, view):
+        window = view.window()
+        if window is None:
+            return
+        preview_id = SOURCES.get(view.id())
+        if preview_id is None and view.id() in PREVIEWS:
+            preview_id = view.id()
+        if preview_id is not None:
+            fit_width(window, preview_id)
+
     def on_modified_async(self, view):
         preview_id = SOURCES.get(view.id())
         if preview_id is None:
