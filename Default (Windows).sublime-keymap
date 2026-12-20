@@ -1,1 +1,28 @@
-[{"command":"markdown_preview_local_toggle","context":[{"key":"selector","operand":"text.html.markdown","operator":"equal"}],"keys":["ctrl+alt+m"]},{"args":{"parser":"markdown","target":"browser"},"command":"markdown_preview","context":[{"key":"selector","operand":"text.html.markdown","operator":"equal"}],"keys":["ctrl+alt+b"]}]
+[
+    {
+        "keys": [
+            "ctrl+alt+m"
+        ],
+        "command": "markdown_preview_local_toggle",
+        "context": [
+            {
+                "key": "selector",
+                "operator": "equal",
+                "operand": "text.html.markdown"
+            }
+        ]
+    },
+    {
+        "keys": [
+            "ctrl+alt+b"
+        ],
+        "command": "markdown_preview_local_browser",
+        "context": [
+            {
+                "key": "selector",
+                "operator": "equal",
+                "operand": "text.html.markdown"
+            }
+        ]
+    }
+]

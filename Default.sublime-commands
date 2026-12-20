@@ -1,1 +1,10 @@
-[{"caption":"Markdown Preview Local: Abrir/Fechar Prévia","command":"markdown_preview_local_toggle"}]
+[
+    {
+        "caption": "Markdown Preview Local: Abrir/Fechar Prévia",
+        "command": "markdown_preview_local_toggle"
+    },
+    {
+        "caption": "Markdown Preview Local: Abrir no Navegador",
+        "command": "markdown_preview_local_browser"
+    }
+]
