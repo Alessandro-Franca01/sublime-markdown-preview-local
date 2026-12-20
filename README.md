@@ -20,29 +20,43 @@ passar pela paleta de comandos nem escolher conversor.
 
 ## O que ele formata
 
-- Títulos com destaque e linha separadora
-- Negrito, itálico, riscado e código inline, sem mostrar a marcação
-- Blocos de código cercados, com o nome da linguagem
-- Listas com marcador, listas numeradas e caixas de tarefa ☐/☑
-- Tabelas alinhadas, com cabeçalho em destaque
-- Links mostrando o texto e o endereço
-- Citações e linhas horizontais
-- Parágrafos e itens de lista juntados numa linha só, para a
-  marcação que atravessa linhas funcionar
+- Títulos em quatro níveis (H1 e H2 com linha de régua na largura da
+  coluna), inclusive no estilo `Texto` + `=====`
+- Negrito, itálico, riscado e código inline, sem mostrar a marcação e
+  com aninhamento (`**negrito com *itálico* dentro**`)
+- Blocos de código como retângulo sombreado, com o nome da linguagem
+  no cabeçalho (cercas de crase ou til)
+- Listas com marcadores que mudam a cada nível, listas numeradas e
+  caixas de tarefa ☐/☑
+- Tabelas em caixa, com colunas alinhadas e respeitando `:--`, `:-:`
+  e `--:`; se não couberem na coluna, viram linhas simples
+- Citações, inclusive aninhadas, com formatação dentro
+- Links (texto sublinhado, endereço em cinza), imagens como
+  `[imagem: texto]` e linhas horizontais
+- Parágrafos e itens juntados numa linha só, para a marcação que
+  atravessa linhas funcionar; quebra forçada (dois espaços ou `\`)
+  é respeitada
+- Front matter YAML escondido (só se estiver fechado)
+
+A largura de réguas, blocos de código e tabelas acompanha a coluna da
+prévia (entre 40 e 100 caracteres) e se ajusta quando a janela muda.
 
 ## Limites honestos
 
 O Sublime não renderiza HTML numa aba, então a prévia é texto
 formatado, não uma página web: não mostra imagens, o tamanho da
-fonte é um só e tabelas muito largas podem quebrar a linha. Para a
-prévia idêntica à web, continua valendo o MarkdownPreview no
-navegador.
+fonte é um só e linhas longas quebram sem recuo. Cada trecho de
+negrito/itálico/link deixa uma coluna em branco de cada lado (o
+marcador invisível). Para a prévia idêntica à web, continua valendo o
+MarkdownPreview no navegador.
 
 ## Arquivos
 
 - `markdown_preview_local.py` — o plugin inteiro
-- `MarkdownPreviewLocal.sublime-syntax` — cores da prévia
-- `MarkdownPreviewLocal.sublime-color-scheme` — esquema de cores claro
+- `tests/test_render.py` — testes do renderizador (rodam sem o Sublime):
+  `py -3 -m unittest discover -s tests`
+- `MarkdownPreviewLocal.sublime-syntax` — sintaxe da prévia (onde cada marcador vira cor)
+- `MarkdownPreviewLocal.sublime-color-scheme` — esquema de cores claro (paleta e estilos)
 - `Default.sublime-commands` — comando na paleta
 - `Default (Windows).sublime-keymap` — atalhos Ctrl+Alt+M e Ctrl+Alt+B
 
