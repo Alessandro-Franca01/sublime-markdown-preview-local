@@ -31,8 +31,8 @@ passar pela paleta de comandos nem escolher conversor.
 - Tabelas em caixa, com colunas alinhadas e respeitando `:--`, `:-:`
   e `--:`; se não couberem na coluna, viram linhas simples
 - Citações, inclusive aninhadas, com formatação dentro
-- Links (texto sublinhado, endereço em cinza), imagens como
-  `[imagem: texto]` e linhas horizontais
+- Links mostrando só o texto, sublinhado (o endereço não aparece),
+  imagens como `[imagem: texto]` e linhas horizontais
 - Parágrafos e itens juntados numa linha só, para a marcação que
   atravessa linhas funcionar; quebra forçada (dois espaços ou `\`)
   é respeitada
@@ -40,6 +40,8 @@ passar pela paleta de comandos nem escolher conversor.
 
 A largura de réguas, blocos de código e tabelas acompanha a coluna da
 prévia (entre 40 e 100 caracteres) e se ajusta quando a janela muda.
+Se uma régua ainda assim quebrar em duas linhas, a prévia se estreita
+sozinha até ela caber.
 
 ## Limites honestos
 

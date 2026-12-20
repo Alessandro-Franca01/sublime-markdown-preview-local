@@ -82,10 +82,6 @@
       "foreground": "var(blue)",
       "font_style": "underline"
     },
-    {
-      "scope": "markup.url.preview",
-      "foreground": "var(muted)"
-    },
 
     // --- Citacao --------------------------------------------------------
     {
