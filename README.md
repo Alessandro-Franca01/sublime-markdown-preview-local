@@ -4,6 +4,30 @@ Plugin leve de prévia de Markdown **dentro do Sublime Text**, criado
 para o Alessandro em 19/12/2026. Sem dependências: só Python puro,
 usando o que o Sublime já traz.
 
+## Instalação pelo Package Control
+
+Instala direto do GitHub e recebe as atualizações sozinho:
+
+1. `Ctrl+Shift+P` → **Package Control: Add Repository** → colar
+   `https://github.com/Alessandro-Franca01/sublime-markdown-preview-local`
+2. `Ctrl+Shift+P` → **Package Control: Install Package** → procurar
+   **`sublime-markdown-preview-local`** (o nome do pacote é o nome do
+   repositório) e escolher.
+3. Pronto: abra um `.md` e use Ctrl+Alt+M / Ctrl+Alt+B. As melhorias
+   chegam pelo Package Control (ao abrir o Sublime, ou em
+   **Package Control: Upgrade Package**).
+
+Se o pacote não aparecer na lista, abra o console (menu *View > Show Console*) e procure
+mensagens do Package Control: costumam ser erro de rede ou o limite de
+consultas do GitHub, que passa sozinho depois de um tempo. Não instale
+ao mesmo tempo uma cópia manual na pasta `Packages`: os comandos e
+atalhos ficariam duplicados (apague a pasta `MarkdownPreviewLocal`
+antes).
+
+Para quem mantém o projeto: cada versão estável recebe uma tag semântica
+na `master` (`v1.0.0`, `v1.0.1`, `v1.1.0`...), que é o que o Package
+Control usa para identificar versões.
+
 ## Como usar
 
 1. Abrir um arquivo `.md` no Sublime.
@@ -79,9 +103,13 @@ Ctrl+Alt+B.
 - `MarkdownPreviewLocal.sublime-syntax` — sintaxe da prévia (onde cada marcador vira cor)
 - `MarkdownPreviewLocal.sublime-color-scheme` — esquema de cores claro (paleta e estilos)
 - `Default.sublime-commands` — comandos na paleta
+- `.gitattributes` — deixa `tests/` e arquivos de desenvolvimento fora do
+  pacote instalado
 - `Default (Windows).sublime-keymap` — atalhos Ctrl+Alt+M (prévia) e
   Ctrl+Alt+B (navegador)
 
-Instalado em
-`%APPDATA%\Sublime Text\Packages\MarkdownPreviewLocal`.
-Para desinstalar, apagar essa pasta.
+Instalado pelo Package Control, fica no pacote
+`sublime-markdown-preview-local` (desinstalar: **Package Control:
+Remove Package**). Numa instalação manual, a pasta é
+`%APPDATA%\Sublime Text\Packages\MarkdownPreviewLocal` (desinstalar:
+apagar essa pasta). O plugin funciona com qualquer um dos dois nomes.

@@ -1,0 +1,5 @@
+# O Package Control instala a partir do zip do GitHub (git archive).
+# Estes itens so servem ao desenvolvimento: ficam fora do pacote.
+tests export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore
