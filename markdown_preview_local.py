@@ -26,6 +26,16 @@ except (ImportError, ValueError):   # fora dele (testes): modulo solto
     import mpl_html
 
 
+# Nome do pacote como o Sublime o carregou (o modulo se chama
+# "<pacote>.markdown_preview_local"). Nao pode ser fixo: instalado pelo
+# Package Control a partir do GitHub, o pacote leva o nome do repositorio
+# ("sublime-markdown-preview-local"), nao o da pasta de desenvolvimento.
+PACKAGE = __name__.rpartition(".")[0] or "MarkdownPreviewLocal"
+SYNTAX_PATH = "Packages/%s/MarkdownPreviewLocal.sublime-syntax" % PACKAGE
+COLOR_SCHEME_PATH = (
+    "Packages/%s/MarkdownPreviewLocal.sublime-color-scheme" % PACKAGE)
+
+
 # ---------------------------------------------------------------------------
 # Marcadores que a sintaxe da previa usa para colorir o texto
 # ---------------------------------------------------------------------------
@@ -795,18 +805,11 @@ class MarkdownPreviewLocalToggleCommand(sublime_plugin.TextCommand):
         name = name or "sem titulo"
         preview.set_name(PREVIEW_TITLE + name)
         preview.set_scratch(True)
-        preview.assign_syntax(
-            "Packages/MarkdownPreviewLocal/"
-            "MarkdownPreviewLocal.sublime-syntax"
-        )
+        preview.assign_syntax(SYNTAX_PATH)
         settings = preview.settings()
         for key, value in PREVIEW_SETTINGS.items():
             settings.set(key, value)
-        settings.set(
-            "color_scheme",
-            "Packages/MarkdownPreviewLocal/"
-            "MarkdownPreviewLocal.sublime-color-scheme",
-        )
+        settings.set("color_scheme", COLOR_SCHEME_PATH)
         window.set_view_index(preview, 1, 0)
 
         SOURCES[source.id()] = preview.id()

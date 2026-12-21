@@ -845,6 +845,109 @@ class ScrollSync(unittest.TestCase):
         self.assertFalse(mpl.POLL["running"])
 
 
+class PackageName(unittest.TestCase):
+    """Instalado pelo Package Control, o pacote leva o nome do repositorio do
+    GitHub; o plugin nao pode supor a pasta 'MarkdownPreviewLocal'."""
+
+    REPO_NAME = "sublime-markdown-preview-local"
+
+    def load_as(self, package):
+        import importlib.util
+        pkg = types.ModuleType(package)
+        pkg.__path__ = [ROOT]
+        name = package + ".markdown_preview_local"
+        spec = importlib.util.spec_from_file_location(
+            name, os.path.join(ROOT, "markdown_preview_local.py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[package] = pkg
+        sys.modules[name] = module
+        self.addCleanup(lambda: [sys.modules.pop(k, None) for k in
+                                 (package, name, package + ".mpl_html")])
+        spec.loader.exec_module(module)
+        return module
+
+    def test_name_comes_from_the_package_it_was_loaded_in(self):
+        module = self.load_as(self.REPO_NAME)
+        self.assertEqual(module.PACKAGE, self.REPO_NAME)
+        self.assertEqual(
+            module.SYNTAX_PATH,
+            "Packages/%s/MarkdownPreviewLocal.sublime-syntax" % self.REPO_NAME)
+        self.assertEqual(
+            module.COLOR_SCHEME_PATH,
+            "Packages/%s/MarkdownPreviewLocal.sublime-color-scheme"
+            % self.REPO_NAME)
+
+    def test_development_folder_name_still_works(self):
+        module = self.load_as("MarkdownPreviewLocal")
+        self.assertEqual(module.PACKAGE, "MarkdownPreviewLocal")
+        # modulo solto (testes): cai no nome da pasta de desenvolvimento
+        self.assertEqual(mpl.PACKAGE, "MarkdownPreviewLocal")
+
+    def test_preview_opens_with_syntax_and_colors_of_the_installed_name(self):
+        module = self.load_as(self.REPO_NAME)
+        window = FakeWindow()
+        source = FakeView(window, "# Oi\n", "a.md")
+        window._views.append(source)
+        cmd = module.MarkdownPreviewLocalToggleCommand()
+        cmd.view = source
+        cmd.run(None)
+        preview = window.views()[-1]
+        self.assertEqual(
+            preview.settings().get("syntax"),
+            "Packages/%s/MarkdownPreviewLocal.sublime-syntax" % self.REPO_NAME)
+        self.assertEqual(
+            preview.settings().get("color_scheme"),
+            "Packages/%s/MarkdownPreviewLocal.sublime-color-scheme"
+            % self.REPO_NAME)
+
+    def test_referenced_resources_exist_in_the_repository(self):
+        for path in (mpl.SYNTAX_PATH, mpl.COLOR_SCHEME_PATH):
+            self.assertTrue(
+                os.path.isfile(os.path.join(ROOT, path.split("/")[-1])), path)
+
+    def test_no_hardcoded_package_folder_in_the_code(self):
+        for name in ("markdown_preview_local.py", "mpl_html.py"):
+            with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+                self.assertNotIn("Packages/MarkdownPreviewLocal", f.read())
+
+
+class PackagingFiles(unittest.TestCase):
+    """O que o Package Control instala vem do zip do GitHub (git archive)."""
+
+    def read(self, name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            return f.read()
+
+    def test_dev_only_files_are_left_out_of_the_installed_package(self):
+        rules = [line.split() for line in
+                 self.read(".gitattributes").splitlines() if line.strip()]
+        ignored = set(r[0] for r in rules if "export-ignore" in r[1:])
+        self.assertTrue({"tests", ".gitattributes", ".gitignore"} <= ignored)
+
+    def test_files_the_plugin_needs_are_not_excluded(self):
+        ignored = [line.split()[0] for line in
+                   self.read(".gitattributes").splitlines()
+                   if "export-ignore" in line]
+        for needed in ("markdown_preview_local.py", "mpl_html.py",
+                       "MarkdownPreviewLocal.sublime-syntax",
+                       "MarkdownPreviewLocal.sublime-color-scheme",
+                       "Default.sublime-commands",
+                       "Default (Windows).sublime-keymap"):
+            self.assertNotIn(needed, ignored)
+
+    def test_package_root_is_the_repository_root(self):
+        for needed in ("markdown_preview_local.py", "mpl_html.py",
+                       "Default.sublime-commands"):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, needed)))
+
+    def test_readme_explains_installation_and_the_name_in_the_list(self):
+        text = self.read("README.md")
+        self.assertIn("Package Control: Add Repository", text)
+        self.assertIn("https://github.com/Alessandro-Franca01/"
+                      "sublime-markdown-preview-local", text)
+        self.assertIn("Package Control: Install Package", text)
+
+
 class Sublime33Compat(unittest.TestCase):
     """O Sublime roda o plugin no Python 3.3 (sem .python-version)."""
 
